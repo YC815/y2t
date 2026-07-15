@@ -6,9 +6,11 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "dotenv>=0.9.9",
+    "fastapi>=0.115.0",
     "keyboard>=0.13.5",
     "openai>=1.75.0",
     "pydub>=0.25.1",
     "pyperclip>=1.9.0",
+    "uvicorn[standard]>=0.32.0",
     "yt-dlp>=2025.3.31",
 ]

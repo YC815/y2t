@@ -5,62 +5,9 @@ import argparse
 import os
 import sys
 
-import openai
 import pyperclip
-import yt_dlp
-from dotenv import load_dotenv
-from pydub import AudioSegment
 
-# 載入環境變數
-load_dotenv()
-openai.api_key = os.getenv("OPENAI_API_KEY")
-
-# 預設最大檔案大小與下載資料夾
-MAX_FILE_SIZE = 25 * 1024 * 1024  # 25 MB
-DEFAULT_OUTDIR = os.path.expanduser("~/Downloads")
-
-
-def download_audio(url: str, outtmpl_base: str) -> str:
-    """
-    下載 YouTube audio，回傳最終的 .mp3 檔案路徑。
-    outtmpl_base: 不帶副檔名的檔名 base，例如 '/Users/.../Downloads/audio'
-    """
-    ydl_opts = {
-        "format": "bestaudio/best",
-        # 先下載成 outtmpl_base + .原始ext，之後 postprocessor 轉成 .mp3
-        "outtmpl": outtmpl_base + ".%(ext)s",
-        "postprocessors": [
-            {
-                "key": "FFmpegExtractAudio",
-                "preferredcodec": "mp3",
-                "preferredquality": "192",
-            }
-        ],
-    }
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        ydl.download([url])
-    # Postprocessor 會產生 outtmpl_base + '.mp3'
-    return outtmpl_base + ".mp3"
-
-
-def ensure_size_limit(path: str, max_bytes: int) -> str:
-    size = os.path.getsize(path)
-    if size <= max_bytes:
-        return path
-
-    audio = AudioSegment.from_file(path)
-    trim_duration_ms = int(len(audio) * max_bytes / size)
-    trimmed = path.replace(".mp3", "_trimmed.mp3")
-    audio[:trim_duration_ms].export(trimmed, format="mp3", bitrate="192k")
-    return trimmed
-
-
-def transcribe_audio(path: str) -> str:
-    with open(path, "rb") as f:
-        transcription = openai.audio.transcriptions.create(
-            model="whisper-1", file=f, response_format="text"
-        )
-    return transcription
+from core import DEFAULT_OUTDIR, MAX_FILE_SIZE, process_youtube_to_text
 
 
 def main():
@@ -90,20 +37,13 @@ def main():
         print("    yt-transcribe https://youtu.be/VFYqtU7nzFo")
         sys.exit(1)
 
-    # 建立輸出資料夾
-    os.makedirs(args.outdir, exist_ok=True)
+    # 執行完整流程
+    print("開始處理...")
+    transcription, audio_path = process_youtube_to_text(
+        args.url, args.outdir, args.max_size
+    )
 
-    # 1. 下載並回傳 .mp3 路徑
-    raw_base = os.path.join(args.outdir, "audio")  # 不帶副檔名
-    mp3_path = download_audio(args.url, raw_base)
-
-    # 2. 如有必要截短
-    audio_path = ensure_size_limit(mp3_path, args.max_size)
-
-    # 3. 轉錄
-    transcription = transcribe_audio(audio_path)
-
-    # 4. 輸出結果
+    # 輸出結果
     print("=== 逐字稿 ===")
     print(transcription)
     txt_path = os.path.join(args.outdir, "transcription.txt")
